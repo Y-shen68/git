@@ -1,0 +1,10 @@
+{
+  "schema_version": "0.1",
+  "box": { "size": [10.0, 10.0, 10.0] },
+  "particles": {
+    "count": 300,
+    "radius": { "type": "uniform", "min": 0.4, "max": 0.6 }
+  },
+  "seed": 42,
+  "method": "ballistic_deposition"
+}
