@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import shutil
 import statistics
+import struct
 import subprocess
 import sys
 import time
@@ -41,6 +42,30 @@ def run_validator(out_dir: Path) -> tuple[int, str]:
         encoding="utf-8",
     )
     return proc.returncode, proc.stdout.strip()
+
+
+def run_preview(out_dir: Path) -> tuple[int, float, str]:
+    t0 = time.perf_counter()
+    proc = subprocess.run(
+        [PYTHON, str(ROOT / "scripts" / "render_preview.py"), str(out_dir / "particles.csv")],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    elapsed = time.perf_counter() - t0
+    return proc.returncode, elapsed, (proc.stdout + proc.stderr).strip()
+
+
+def png_dimensions(path: Path) -> tuple[int, int] | None:
+    """只读 PNG 签名与 IHDR，返回 (宽, 高)；不是合法 PNG 返回 None。"""
+    if not path.is_file():
+        return None
+    data = path.read_bytes()
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    width, height = struct.unpack(">II", data[16:24])
+    return width, height
 
 
 def main() -> int:
@@ -116,6 +141,26 @@ def main() -> int:
               f"3 次: " + ", ".join(f"{t:.3f}s" for t, _ in times) +
               (f", 密实度={final_summary['solid_fraction']:.4f}" if final_summary else ""))
     checks.append(("A5b 1000 颗粒 <= 5s 且独立校验 PASS", ok, detail))
+
+    # --- A6 可视化预览：demo 与 1000 颗粒都生成合法四格 PNG ---
+    preview_parts: list[str] = []
+    preview_ok = True
+    for label, out_dir in (("demo", demo_out), ("bench_1000", bench_out)):
+        rc, elapsed, _ = run_preview(out_dir)
+        png = out_dir / "preview.png"
+        dims = png_dimensions(png)
+        good = rc == 0 and dims == (1600, 1120)
+        preview_ok = preview_ok and good
+        if dims:
+            size_b = png.stat().st_size
+            preview_parts.append(f"{label}: rc={rc}, {dims[0]}x{dims[1]}, {size_b}B, {elapsed:.2f}s")
+        else:
+            preview_parts.append(f"{label}: rc={rc}, invalid PNG")
+    checks.append((
+        "A6 可视化预览生成（demo 300 与 1000 颗粒）",
+        preview_ok,
+        " | ".join(preview_parts),
+    ))
 
     print("=" * 72)
     all_ok = True
